@@ -33,6 +33,9 @@ interface PlayerPlatform {
         quality: String,
     ): String? = null
 
+    /** Moves the device media volume by one step. Returns false where the app cannot control it. */
+    fun stepDeviceVolume(up: Boolean): Boolean = false
+
     @Composable
     fun isListenTogetherGuest(): Boolean
 

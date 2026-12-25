@@ -46,10 +46,12 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -78,6 +80,7 @@ fun PlaybackProgressSlider(
     valueProvider: (() -> Float)? = null,
     songId: String? = null,
     metroTransitionState: MetroProgressTransitionState = remember { MetroProgressTransitionState() },
+    unplayedTrackColor: Color = Color.Unspecified,
 ) {
     // Playback progress follows time, not reading direction, so it never mirrors in RTL languages.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -174,7 +177,7 @@ fun PlaybackProgressSlider(
         val trackThickness = trackThicknessDp.coerceIn(2f, 10f).dp
         val dragging by interactionSource.collectIsDraggedAsState()
         val activeColor = if (enabled) colors.activeTrackColor else colors.disabledActiveTrackColor
-        val inactiveColor = activeColor.copy(alpha = activeColor.alpha * (77f / 255f))
+        val inactiveColor = unplayedTrackColor.takeOrElse { activeColor.copy(alpha = activeColor.alpha * (77f / 255f)) }
         val motionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
         val motionEnabled = animate && motionScale > 0f
 

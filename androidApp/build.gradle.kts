@@ -357,7 +357,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.metrolist.music"
+        applicationId = "mia.metropod.music"
         minSdk = 24
         targetSdk = 37
         versionCode = 157
@@ -417,7 +417,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = if (hasReleaseSigning) signingConfigs["release"] else null
+            signingConfig = signingConfigs[if (hasReleaseSigning) "release" else "debug"]
         }
         create("benchmark") {
             initWith(getByName("release"))

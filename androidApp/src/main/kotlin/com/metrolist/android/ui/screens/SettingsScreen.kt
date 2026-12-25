@@ -85,6 +85,7 @@ import com.metrolist.shared.generated.resources.app_font_invalid
 import com.metrolist.shared.generated.resources.app_font_reset
 import com.metrolist.shared.generated.resources.app_font_reset_confirm
 import com.metrolist.shared.generated.resources.app_font_reset_description
+import com.metrolist.shared.generated.resources.app_font_sf_mono
 import com.metrolist.shared.generated.resources.app_language_system
 import com.metrolist.shared.generated.resources.calculating
 import com.metrolist.shared.generated.resources.device_language
@@ -267,6 +268,19 @@ fun SettingsScreen(
                     fontPicker.launchSafely(context, arrayOf("*/*"))
                 },
             ),
+        )
+    val bundledFontAction =
+        SettingsHostAction(
+            id = "bundledFont:${QuickFontManager.SF_MONO_ID}",
+            title = stringResource(Res.string.app_font_sf_mono),
+            description =
+                stringResource(
+                    if (activeFontId() == QuickFontManager.SF_MONO_ID) Res.string.app_font_active else Res.string.app_font_installed,
+                ),
+            onClick = {
+                SharedPreferences.shared.appFont = FontOption.SYSTEM
+                SharedPreferences.shared.androidActiveFontId = QuickFontManager.SF_MONO_ID
+            },
         )
     val fontDownloadActions =
         QuickFontManager.fonts.map { font ->
@@ -515,7 +529,7 @@ fun SettingsScreen(
                         }
                     },
                     fontPrimaryActions = fontPrimaryActions,
-                    fontDownloadActions = fontDownloadActions,
+                    fontDownloadActions = listOf(bundledFontAction) + fontDownloadActions,
                     onClearSearchHistory = searchViewModel.shared::clearSearchHistory,
                     onOpenPage = { page ->
                         if (page == SettingsPageId.SUPPORTED_LINKS) openSupportedLinks()

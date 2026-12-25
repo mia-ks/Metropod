@@ -180,6 +180,7 @@ enum class PlayerType {
     MODERN,
     VINTAGE,
     CLASSIC,
+    CLICKWHEEL,
 }
 
 enum class MiniPlayerType {

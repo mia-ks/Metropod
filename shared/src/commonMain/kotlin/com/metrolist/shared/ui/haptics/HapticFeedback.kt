@@ -19,6 +19,7 @@ enum class HapticEvent {
     LONG_PRESS,
     SEGMENT_TICK,
     DICE_ROLL,
+    WHEEL_TICK,
 }
 
 class MetrolistHaptics(

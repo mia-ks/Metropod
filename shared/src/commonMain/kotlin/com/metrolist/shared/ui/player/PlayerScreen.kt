@@ -1302,10 +1302,12 @@ fun PlayerScreen(
             (bottomSheetState.isExpanded && (isImmersive || uiState.isLyricsExpanded))
 
     val playerType = Settings.shared.playerType
+    val clickWheelState = rememberClickWheelState(uiState.isLyricsVisible)
+    val showsClickWheelQueue = playerType == PlayerType.CLICKWHEEL && clickWheelState.mode == ClickWheelMode.QUEUE
     val onCollapse = onClose.takeIf { showCollapseButton }
     val onTopCollapse = onClose.takeIf { showTopCollapseButton }
     // Opt-in layout that moves the top bar actions into the bottom controls.
-    val playerActionsAtBottom = Settings.shared.playerActionsAtBottom && playerType != PlayerType.CLASSIC
+    val playerActionsAtBottom = Settings.shared.playerActionsAtBottom && playerType != PlayerType.CLASSIC && playerType != PlayerType.CLICKWHEEL
     val usesFullscreenThumbnail = playerThumbnailStyle == PlayerThumbnailStyle.FULLSCREEN
     val prefersTallCover = usesFullscreenThumbnail && !isLandscape
     val playbackNetwork by PlaybackNetworkStateStore.state.collectAsState()
@@ -1719,9 +1721,9 @@ fun PlayerScreen(
             val queueHandlesBack by remember(queueSheetState, useLandscapeLayout) {
                 derivedStateOf { !useLandscapeLayout && queueSheetState.progress > 0.2f }
             }
-            // Phone landscape has no room above the controls, so cast and the audio/video switch move into the player menu.
+            // Phone landscape and the click wheel have no room above the controls, so cast and the audio/video switch move into the player menu.
             val landscapeMenuActions =
-                if (useLandscapeLayout && !isTv && !landscapeQueueVisible) {
+                if ((useLandscapeLayout || playerType == PlayerType.CLICKWHEEL) && !isTv && !landscapeQueueVisible) {
                     buildList {
                         if (showVideoButton) {
                             add(
@@ -2231,6 +2233,7 @@ fun PlayerScreen(
                                     seekFeedback = seekFeedback,
                                     seekFeedbackVisible = seekFeedbackVisible,
                                     playerType = playerType,
+                                    clickWheelState = clickWheelState,
                                     playPauseFocusRequester = playPauseFocusRequester,
                                     showVideoSurface = showVideoSurface,
                                     prepareVideoSurface = prepareVideoSurface,
@@ -2277,15 +2280,28 @@ fun PlayerScreen(
                                         .padding(top = 4.dp),
                             ) {
                                 AnimatedContent(
-                                    targetState = uiState.isLyricsVisible,
+                                    targetState =
+                                        when {
+                                            showsClickWheelQueue && !uiState.isLyricsExpanded -> PlayerPane.WHEEL_QUEUE
+                                            uiState.isLyricsVisible -> PlayerPane.LYRICS
+                                            else -> PlayerPane.ARTWORK
+                                        },
                                     transitionSpec = {
                                         fadeIn(animationSpec = tween(400, delayMillis = 90))
                                             .togetherWith(fadeOut(animationSpec = tween(400)))
                                     },
                                     label = "lyricsToggle",
                                     modifier = Modifier.weight(1f),
-                                ) { showLyrics ->
-                                    if (showLyrics) {
+                                ) { pane ->
+                                    if (pane == PlayerPane.WHEEL_QUEUE) {
+                                        ClickWheelQueue(
+                                            viewModel = viewModel,
+                                            uiState = uiState,
+                                            state = clickWheelState,
+                                            textColor = textBackgroundColor,
+                                            hasBusyBackdrop = usesFullscreenThumbnail || usesCanvasThumbnail,
+                                        )
+                                    } else if (pane == PlayerPane.LYRICS) {
                                         LyricsViewWithPosition(
                                             viewModel = viewModel,
                                             lyrics = uiState.lyrics,
@@ -2304,8 +2320,11 @@ fun PlayerScreen(
                                             modifier = Modifier.fillMaxSize(),
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                         ) {
+                                            if (playerType == PlayerType.CLICKWHEEL && !canvasMinimalUi) {
+                                                ClickWheelHeader(uiState, textBackgroundColor)
+                                            }
                                             AnimatedVisibility(
-                                                visible = !canvasMinimalUi && !playerActionsAtBottom,
+                                                visible = !canvasMinimalUi && !playerActionsAtBottom && playerType != PlayerType.CLICKWHEEL,
                                                 enter = canvasControlsEnter,
                                                 exit = canvasControlsExit,
                                             ) {
@@ -3137,7 +3156,11 @@ fun PlayerScreen(
                                             shrinkHorizontally(animationSpec = canvasSpatialSpec) +
                                                 fadeOut(animationSpec = canvasEffectsSpec),
                                     ) {
-                                        if (playerType == PlayerType.CLASSIC) {
+                                        if (playerType == PlayerType.CLICKWHEEL && !uiState.isLyricsVisible) {
+                                            if (!isListenTogetherGuest) {
+                                                ClickWheelPlayModes(viewModel, isShuffleOn, repeatMode, textBackgroundColor)
+                                            }
+                                        } else if (playerType == PlayerType.CLASSIC) {
                                             VintageClassicActionButtons(
                                                 isLyricsVisible = uiState.isLyricsVisible,
                                                 isLyricsExpanded = uiState.isLyricsExpanded,
@@ -3220,6 +3243,7 @@ fun PlayerScreen(
                                             isCasting = castState.isConnected,
                                             songId = currentSong?.id,
                                             isLive = uiState.isLive || playbackResource?.isLive == true,
+                                            inlineTimers = playerType == PlayerType.CLICKWHEEL,
                                         )
                                     }
                                 }
@@ -3278,6 +3302,24 @@ fun PlayerScreen(
                                                         modifier = Modifier.fillMaxWidth(),
                                                         buttonSize = primaryControlSize,
                                                     )
+                                                }
+
+                                                PlayerType.CLICKWHEEL -> {
+                                                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                                        ClickWheel(
+                                                            viewModel = viewModel,
+                                                            state = clickWheelState,
+                                                            transport = transport,
+                                                            isPlaying = isPlaying,
+                                                            canSeek = !uiState.isLive && playbackResource?.isLive != true,
+                                                            durationMs = duration,
+                                                            isCasting = castState.isConnected,
+                                                            contentColor = textBackgroundColor,
+                                                            onShowMenu = { showPlayerMenu = true },
+                                                            size = minOf(ClickWheelSize, maxHeight * 0.32f),
+                                                            playPauseFocusRequester = playPauseFocusRequester,
+                                                        )
+                                                    }
                                                 }
 
                                                 PlayerType.VINTAGE -> {
@@ -3401,7 +3443,7 @@ fun PlayerScreen(
                                 collapsedContent = {
                                     // The collapsed bar sits on the player backdrop, not the sheet surface.
                                     PlayerControlColors(darkBackdrop = playerColorScheme.surface.luminance() < 0.5f) {
-                                        if (playerType == PlayerType.CLASSIC) {
+                                        if (playerType == PlayerType.CLASSIC || playerType == PlayerType.CLICKWHEEL) {
                                             VintageClassicBottomBar(
                                                 queueText = stringResource(Res.string.queue),
                                                 sleepTimerText = stringResource(Res.string.sleep_timer),

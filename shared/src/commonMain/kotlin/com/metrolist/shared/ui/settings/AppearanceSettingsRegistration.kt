@@ -657,10 +657,13 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
             settings.playerThumbnailStyle.takeIf { style -> thumbnailChoices.any { it.id == style.name } }
                 ?: PlayerThumbnailStyle.COMPACT
         val playerTypeChoices =
-            listOf(
+            listOfNotNull(
                 SettingsChoice(PlayerType.MODERN.name, stringResource(Res.string.player_type_modern)),
                 SettingsChoice(PlayerType.VINTAGE.name, stringResource(Res.string.player_type_vintage)),
                 SettingsChoice(PlayerType.CLASSIC.name, stringResource(Res.string.player_type_classic)),
+                // The desktop player has its own controls and no wheel.
+                SettingsChoice(PlayerType.CLICKWHEEL.name, stringResource(Res.string.player_type_clickwheel))
+                    .takeIf { host.platform != SettingsPlatform.DESKTOP },
             )
         val selectedPlayerType = settings.playerType
         val playerBackgroundChoices =
@@ -743,7 +746,7 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
                         title = stringResource(Res.string.player_actions_at_bottom),
                         description = stringResource(Res.string.player_actions_at_bottom_description),
                         checked = settings.playerActionsAtBottom,
-                        enabled = selectedPlayerType != PlayerType.CLASSIC,
+                        enabled = selectedPlayerType != PlayerType.CLASSIC && selectedPlayerType != PlayerType.CLICKWHEEL,
                     ) { settings.playerActionsAtBottom = it }
                 }
                 if (host.platform != SettingsPlatform.DESKTOP) {

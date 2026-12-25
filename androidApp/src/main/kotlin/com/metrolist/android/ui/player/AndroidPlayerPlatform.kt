@@ -7,6 +7,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Build
 import android.view.accessibility.AccessibilityManager
 import android.widget.Toast
@@ -97,6 +98,16 @@ class AndroidPlayerPlatform(
 ) : PlayerPlatform {
     override val supportsVideoPlayback = true
     override val supportsCasting = true
+
+    override fun stepDeviceVolume(up: Boolean): Boolean {
+        val audioManager = activity?.getSystemService(AudioManager::class.java) ?: return false
+        audioManager.adjustStreamVolume(
+            AudioManager.STREAM_MUSIC,
+            if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER,
+            AudioManager.FLAG_SHOW_UI,
+        )
+        return true
+    }
 
     @Composable
     override fun isListenTogetherGuest(): Boolean {

@@ -8,8 +8,8 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Bottom navigation -->
     <!-- Translators: Label for app name in the multiple app screens. -->
-    <string name="app_name" translatable="false">Metrolist</string>
-    <string name="app_name_debug" translatable="false">Metrolist Debug</string>
+    <string name="app_name" translatable="false">Metropod</string>
+    <string name="app_name_debug" translatable="false">Metropod Debug</string>
     <string name="account_menu_license" translatable="false">GPL-3.0 MetrolistGroup</string>
     <!-- Translators: Apple mobile platform name displayed in application information. -->
     <!-- Translators: Navigation label for home in the multiple app screens. -->
@@ -1138,6 +1138,7 @@
     <string name="app_font_import_custom">Import a TTF or OTF file</string>
     <!-- Translators: Option or section label for lato in the font settings. -->
     <string name="app_font_lato" translatable="false">Lato</string>
+    <string name="app_font_sf_mono" translatable="false">SF Mono</string>
     <!-- Translators: Option or section label for roboto in the font settings. -->
     <string name="app_font_roboto" translatable="false">Roboto</string>
     <!-- Translators: Option or section label for comic neue in the font settings. -->
@@ -1813,6 +1814,15 @@
     <string name="player_type_expressive">Expressive</string>
     <!-- Translators: Option or section label for player type classic in the settings. -->
     <string name="player_type_classic">Classic</string>
+    <!-- Translators: Player type with an iPod-style click wheel. -->
+    <string name="player_type_clickwheel">Click wheel</string>
+    <!-- Translators: Label printed on the click wheel's top button, as on an iPod. -->
+    <string name="click_wheel_menu">MENU</string>
+    <!-- Translators: Accessibility label for the click wheel's center button, which changes what turning the wheel does. -->
+    <string name="click_wheel_mode">Wheel mode</string>
+    <string name="click_wheel_mode_seek">Seek</string>
+    <string name="click_wheel_mode_volume">Volume</string>
+    <string name="click_wheel_mode_queue">Queue</string>
     <!-- Translators: Supporting text for the player Canvas switch in the settings. -->
     <!-- Translators: Option or section label for player thumbnail style in the settings. -->
     <string name="player_thumbnail_style">Thumbnail</string>

@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -66,6 +67,7 @@ internal fun PlayerProgressSlider(
     isCasting: Boolean,
     songId: String? = null,
     showTimers: Boolean = true,
+    inlineTimers: Boolean = false,
     timerTextStyle: TextStyle = MaterialTheme.typography.labelMedium,
     isLive: Boolean = false,
 ) {
@@ -157,91 +159,138 @@ internal fun PlayerProgressSlider(
 
     val metroTransitionState = remember { MetroProgressTransitionState() }
     val occurrenceId by viewModel.currentTrackOccurrenceId.collectWhilePlayerActive(positionActive)
-    key(songId, isLive) {
-        PlaybackProgressSlider(
-            songId = occurrenceId,
-            metroTransitionState = metroTransitionState,
-            modifier =
-                Modifier
-                    .onSizeChanged { trackWidthPx = it.width }
-                    .semantics {
-                        contentDescription = positionLabel
-                        val displayedSecond =
-                            when {
-                                isDraggingSliderState.value -> (sliderValueState.floatValue.toDouble() * duration).toLong() / 1_000L
-                                pendingSeek != null -> pendingSeek!!.targetMs / 1_000L
-                                else -> currentSecondState.value
-                            }
-                        val elapsed = formatDuration(displayedSecond * 1_000L)
-                        stateDescription =
-                            timeTemplate
-                                .replace(ELAPSED_TIME_TOKEN, elapsed)
-                                .replace(END_TIME_TOKEN, if (isLive) liveLabel else durationText)
-                    },
-            // Only seed in composition; subsequent samples update SliderState through the provider.
-            value = if (isLive) 1f else remember { progress() },
-            valueProvider = {
-                if (isLive) {
-                    1f
-                } else if (isDraggingSliderState.value) {
-                    sliderValueState.floatValue
-                } else {
-                    pendingSeek?.let { it.targetMs.toFloat() / duration } ?: progress()
-                }
-            },
-            onValueChange = { newValue ->
-                if (canSeek && !isLive && duration > 0L) {
-                    pendingSeek = null
-                    isDraggingSliderState.value = true
-                    sliderValueState.floatValue = newValue
-                }
-            },
-            onValueChangeFinished = {
-                if (isDraggingSliderState.value && canSeek && !isLive && duration > 0L) {
-                    val value = sliderValueState.floatValue
-                    Logger.d("Haptics", "Trigger PlayerScreen slider release value=$value")
-                    hapticManager.perform(HapticEvent.CONFIRM)
-                    val seek =
-                        PendingSeekPosition(
-                            targetMs = (value.coerceIn(0f, 1f).toDouble() * duration).toLong(),
-                            previousPositionMs = viewModel.currentPosition.value,
-                        )
-                    if (viewModel.seekTo(value, duration, songId)) pendingSeek = seek
-                }
-                isDraggingSliderState.value = false
-            },
-            enabled = canSeek && !isLive && duration > 0L,
-            showThumb = true,
-            isPlaying = isPlaying && !isPlaybackLoading,
-            bufferedFractionProvider = { if (isLive) 1f else bufferedProgressState.value },
-            animate = active,
-            colors =
-                if (isLive) {
-                    val activeColor = MaterialTheme.colorScheme.primary
-                    val inactiveColor = activeColor.copy(alpha = 0.24f)
-                    SliderDefaults.colors(
-                        thumbColor = activeColor,
-                        activeTrackColor = activeColor,
-                        inactiveTrackColor = inactiveColor,
-                        disabledThumbColor = activeColor,
-                        disabledActiveTrackColor = activeColor,
-                        disabledInactiveTrackColor = inactiveColor,
-                    )
-                } else {
-                    val activeColor = MaterialTheme.colorScheme.primary
-                    val inactive = activeColor.copy(alpha = activeColor.alpha * (77f / 255f))
-                    SliderDefaults.colors(
-                        thumbColor = activeColor,
-                        activeTrackColor = activeColor,
-                        inactiveTrackColor = inactive,
-                        disabledThumbColor = activeColor,
-                        disabledActiveTrackColor = activeColor,
-                        disabledInactiveTrackColor = inactive,
-                    )
+    val unplayedTrackColor = if (inlineTimers) textBackgroundColor.copy(alpha = 0.4f) else Color.Unspecified
+    val slider: @Composable (Modifier) -> Unit = { sliderModifier ->
+        key(songId, isLive) {
+            PlaybackProgressSlider(
+                songId = occurrenceId,
+                metroTransitionState = metroTransitionState,
+                modifier =
+                    sliderModifier
+                        .onSizeChanged { trackWidthPx = it.width }
+                        .semantics {
+                            contentDescription = positionLabel
+                            val displayedSecond =
+                                when {
+                                    isDraggingSliderState.value -> (sliderValueState.floatValue.toDouble() * duration).toLong() / 1_000L
+                                    pendingSeek != null -> pendingSeek!!.targetMs / 1_000L
+                                    else -> currentSecondState.value
+                                }
+                            val elapsed = formatDuration(displayedSecond * 1_000L)
+                            stateDescription =
+                                timeTemplate
+                                    .replace(ELAPSED_TIME_TOKEN, elapsed)
+                                    .replace(END_TIME_TOKEN, if (isLive) liveLabel else durationText)
+                        },
+                // Only seed in composition; subsequent samples update SliderState through the provider.
+                value = if (isLive) 1f else remember { progress() },
+                valueProvider = {
+                    if (isLive) {
+                        1f
+                    } else if (isDraggingSliderState.value) {
+                        sliderValueState.floatValue
+                    } else {
+                        pendingSeek?.let { it.targetMs.toFloat() / duration } ?: progress()
+                    }
                 },
+                onValueChange = { newValue ->
+                    if (canSeek && !isLive && duration > 0L) {
+                        pendingSeek = null
+                        isDraggingSliderState.value = true
+                        sliderValueState.floatValue = newValue
+                    }
+                },
+                onValueChangeFinished = {
+                    if (isDraggingSliderState.value && canSeek && !isLive && duration > 0L) {
+                        val value = sliderValueState.floatValue
+                        Logger.d("Haptics", "Trigger PlayerScreen slider release value=$value")
+                        hapticManager.perform(HapticEvent.CONFIRM)
+                        val seek =
+                            PendingSeekPosition(
+                                targetMs = (value.coerceIn(0f, 1f).toDouble() * duration).toLong(),
+                                previousPositionMs = viewModel.currentPosition.value,
+                            )
+                        if (viewModel.seekTo(value, duration, songId)) pendingSeek = seek
+                    }
+                    isDraggingSliderState.value = false
+                },
+                enabled = canSeek && !isLive && duration > 0L,
+                showThumb = true,
+                isPlaying = isPlaying && !isPlaybackLoading,
+                // The inline bar keeps a plain light track, which the buffered shading would hide.
+                bufferedFractionProvider = {
+                    when {
+                        isLive -> 1f
+                        inlineTimers -> 0f
+                        else -> bufferedProgressState.value
+                    }
+                },
+                animate = active,
+                unplayedTrackColor = unplayedTrackColor,
+                colors =
+                    if (isLive) {
+                        val activeColor = MaterialTheme.colorScheme.primary
+                        val inactiveColor = activeColor.copy(alpha = 0.24f)
+                        SliderDefaults.colors(
+                            thumbColor = activeColor,
+                            activeTrackColor = activeColor,
+                            inactiveTrackColor = inactiveColor,
+                            disabledThumbColor = activeColor,
+                            disabledActiveTrackColor = activeColor,
+                            disabledInactiveTrackColor = inactiveColor,
+                        )
+                    } else {
+                        val activeColor = MaterialTheme.colorScheme.primary
+                        val inactive = unplayedTrackColor.takeOrElse { activeColor.copy(alpha = activeColor.alpha * (77f / 255f)) }
+                        SliderDefaults.colors(
+                            thumbColor = activeColor,
+                            activeTrackColor = activeColor,
+                            inactiveTrackColor = inactive,
+                            disabledThumbColor = activeColor,
+                            disabledActiveTrackColor = activeColor,
+                            disabledInactiveTrackColor = inactive,
+                        )
+                    },
+            )
+        }
+    }
+
+    val elapsedTime: @Composable () -> Unit = {
+        val displayedSecond =
+            when {
+                isDraggingSliderState.value -> (sliderValueState.floatValue.toDouble() * duration).toLong() / 1_000L
+                pendingSeek != null -> pendingSeek!!.targetMs / 1_000L
+                else -> currentSecondState.value
+            }
+        Text(
+            text = remember(displayedSecond) { formatDuration(displayedSecond * 1_000L) },
+            style = timerTextStyle,
+            color = textBackgroundColor.copy(alpha = 0.75f),
         )
     }
 
+    if (inlineTimers) {
+        Row(
+            horizontalArrangement = Arrangement.Absolute.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            elapsedTime()
+            slider(Modifier.weight(1f))
+            if (isLive) {
+                LiveBadge()
+            } else {
+                Text(
+                    text = durationText,
+                    style = timerTextStyle,
+                    color = textBackgroundColor.copy(alpha = 0.75f),
+                )
+            }
+        }
+        return
+    }
+
+    slider(Modifier)
     if (showTimers) {
         PlayerProgressTimers(
             isLive = isLive,

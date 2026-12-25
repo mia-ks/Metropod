@@ -967,6 +967,7 @@ internal fun LandscapePlayerContent(
     seekFeedback: SeekFeedback?,
     seekFeedbackVisible: Boolean,
     playerType: PlayerType = Settings.shared.playerType,
+    clickWheelState: ClickWheelState,
     playPauseFocusRequester: FocusRequester? = null,
     showVideoSurface: Boolean = false,
     prepareVideoSurface: Boolean = false,
@@ -1100,6 +1101,8 @@ internal fun LandscapePlayerContent(
         val rightPaneWidth = controlWidth - paneStartGap - paneEndGap
         val isClassic = playerType == PlayerType.CLASSIC
         val isVintage = playerType == PlayerType.VINTAGE
+        val isClickWheel = playerType == PlayerType.CLICKWHEEL
+        val clickWheelSize = minOf(ClickWheelSize, maxHeight * 0.45f, rightPaneWidth)
 
         val overflowButton: @Composable () -> Unit = {
             FilledIconButton(
@@ -1235,7 +1238,7 @@ internal fun LandscapePlayerContent(
                 exit = shrinkVertically() + fadeOut(),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                if (isClassic) {
+                if (isClassic || isClickWheel) {
                     VintageClassicBottomBar(
                         queueText = stringResource(Res.string.queue),
                         sleepTimerText = stringResource(Res.string.sleep_timer),
@@ -1425,13 +1428,26 @@ internal fun LandscapePlayerContent(
                                 )
                             }
                         AnimatedContent(
-                            targetState = uiState.isLyricsVisible,
+                            targetState =
+                                when {
+                                    isClickWheel && clickWheelState.mode == ClickWheelMode.QUEUE && !lyricsExpanded -> PlayerPane.WHEEL_QUEUE
+                                    uiState.isLyricsVisible -> PlayerPane.LYRICS
+                                    else -> PlayerPane.ARTWORK
+                                },
                             transitionSpec = { fadeIn() togetherWith fadeOut() },
                             label = "landscapeLyricsToggle",
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center,
-                        ) { showLyrics ->
-                            if (showLyrics) {
+                        ) { pane ->
+                            if (pane == PlayerPane.WHEEL_QUEUE) {
+                                ClickWheelQueue(
+                                    viewModel = viewModel,
+                                    uiState = uiState,
+                                    state = clickWheelState,
+                                    textColor = textBackgroundColor,
+                                    hasBusyBackdrop = usesFullscreenThumbnail || usesCanvasThumbnail,
+                                )
+                            } else if (pane == PlayerPane.LYRICS) {
                                 LyricsViewWithPosition(
                                     viewModel = viewModel,
                                     lyrics = uiState.lyrics,
@@ -1731,6 +1747,8 @@ internal fun LandscapePlayerContent(
                                         onButtonColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                         showExpandButton = false,
                                     )
+                                } else if (isClickWheel && !uiState.isLyricsVisible) {
+                                    if (!isListenTogetherGuest) ClickWheelPlayModes(viewModel, isShuffleOn, repeatMode, controlsColor)
                                 } else if (uiState.isLyricsVisible) {
                                     // Like portrait, lyrics controls replace like/share so the title keeps its width.
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1786,6 +1804,7 @@ internal fun LandscapePlayerContent(
                                 songId = currentSong?.id,
                                 timerTextStyle = MaterialTheme.typography.labelLarge,
                                 isLive = uiState.isLive,
+                                inlineTimers = isClickWheel,
                             )
 
                             if (centerControls) {
@@ -1841,6 +1860,24 @@ internal fun LandscapePlayerContent(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 buttonSize = primaryControlSize,
                                             )
+                                        }
+
+                                        isClickWheel -> {
+                                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                                ClickWheel(
+                                                    viewModel = viewModel,
+                                                    state = clickWheelState,
+                                                    transport = transport,
+                                                    isPlaying = isPlaying,
+                                                    canSeek = !uiState.isLive,
+                                                    durationMs = duration,
+                                                    isCasting = castState.isConnected,
+                                                    contentColor = controlsColor,
+                                                    onShowMenu = onShowPlayerMenu,
+                                                    size = clickWheelSize,
+                                                    playPauseFocusRequester = playPauseFocusRequester,
+                                                )
+                                            }
                                         }
 
                                         isVintage -> {

@@ -22,7 +22,7 @@ internal actual fun rememberPlatformHaptics(): (HapticEvent) -> Unit {
                     HapticEvent.DRAG_SNAP -> HapticFeedbackConstantsCompat.GESTURE_THRESHOLD_ACTIVATE
                     HapticEvent.LONG_PRESS -> HapticFeedbackConstantsCompat.LONG_PRESS
                     HapticEvent.SEGMENT_TICK -> HapticFeedbackConstantsCompat.SEGMENT_TICK
-                    HapticEvent.DICE_ROLL -> HapticFeedbackConstantsCompat.CONTEXT_CLICK
+                    HapticEvent.DICE_ROLL, HapticEvent.WHEEL_TICK -> HapticFeedbackConstantsCompat.CONTEXT_CLICK
                 }
             ViewCompat.performHapticFeedback(view, feedback)
         }

@@ -12,6 +12,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import com.metrolist.android.R
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.app_font_atkinson_hyperlegible_next
 import com.metrolist.shared.generated.resources.app_font_comic_neue
@@ -38,6 +39,7 @@ object QuickFontManager {
     const val ROBOTO_ID = "roboto"
     const val COMIC_NEUE_ID = "comic_neue"
     const val ATKINSON_HYPERLEGIBLE_NEXT_ID = "atkinson_hyperlegible_next"
+    const val SF_MONO_ID = "sf_mono"
     const val SYSTEM_ID = "SYSTEM"
     const val CUSTOM_ID = "CUSTOM"
 
@@ -102,6 +104,14 @@ object QuickFontManager {
             ),
         )
 
+    /** Ships with the app, so it needs no download. */
+    private val sfMono =
+        FontFamily(
+            Font(R.font.sf_mono_regular, FontWeight.Normal),
+            Font(R.font.sf_mono_semibold, FontWeight.SemiBold),
+            Font(R.font.sf_mono_bold, FontWeight.Bold),
+        )
+
     private val fontsById = fonts.associateBy(QuickFont::id)
 
     private val httpClient =
@@ -114,7 +124,7 @@ object QuickFontManager {
 
     fun find(id: String): QuickFont? = fontsById[id]
 
-    fun isSupportedId(id: String): Boolean = id in fontsById
+    fun isSupportedId(id: String): Boolean = id == SF_MONO_ID || id in fontsById
 
     fun isDownloaded(
         context: Context,
@@ -136,6 +146,7 @@ object QuickFontManager {
         context: Context,
         id: String,
     ): FontFamily {
+        if (id == SF_MONO_ID) return sfMono
         val font = find(id) ?: return FontFamily.Default
         if (!isDownloaded(context, id)) return FontFamily.Default
         val directory = fontDirectory(context, font)

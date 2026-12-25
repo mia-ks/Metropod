@@ -19,7 +19,7 @@ internal actual fun rememberPlatformHaptics(): (HapticEvent) -> Unit =
             when (event) {
                 HapticEvent.PRESS, HapticEvent.TOGGLE_OFF -> light.impactOccurred()
                 HapticEvent.TOGGLE_ON, HapticEvent.DRAG_START, HapticEvent.LONG_PRESS, HapticEvent.DICE_ROLL -> medium.impactOccurred()
-                HapticEvent.DRAG_SNAP, HapticEvent.SEGMENT_TICK -> selection.selectionChanged()
+                HapticEvent.DRAG_SNAP, HapticEvent.SEGMENT_TICK, HapticEvent.WHEEL_TICK -> selection.selectionChanged()
                 HapticEvent.CONFIRM -> notification.notificationOccurred(UINotificationFeedbackType.UINotificationFeedbackTypeSuccess)
                 HapticEvent.REJECT -> notification.notificationOccurred(UINotificationFeedbackType.UINotificationFeedbackTypeError)
             }
