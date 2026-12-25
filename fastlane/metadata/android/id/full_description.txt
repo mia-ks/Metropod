@@ -1,23 +1,16 @@
-Klien YouTube Music berbasis Material 3 untuk Android
-
-Fitur:
-
-- Putar lagu atau video apa pun dari YouTube Music
-- Pemutaran di latar belakang
-- Pilihan cepat yang dipersonalisasi
-- Pengelolaan pustaka
-- Unduh dan simpan lagu untuk diputar luring
-- Cari lagu, album, artis, video, dan daftar putar
-- Lirik langsung
-- Dukungan masuk akun YouTube Music
-- Sinkronisasi lagu, artis, album, dan daftar putar dari dan ke akun Anda
-- Lewati bagian hening
-- Impor daftar putar
-- Normalisasi audio
-- Atur tempo/tinggi nada
-- Pengelolaan daftar putar lokal
-- Ubah urutan lagu di daftar putar atau antrean
-- Tema terang, gelap, hitam, dan dinamis
-- Pengatur waktu tidur
-- Material 3
-- dan lainnya.
+- Pemutaran YouTube Music yang sangat cepat dan tanpa gangguan
+- Dukungan login YouTube Music, pengguna yang tidak login pun tetap dapat menikmati aplikasi ini
+- Desain ekspresif Material 3
+- Discord Rich Presence, Scrobbling melalui Last.fm dan Listenbrainz
+- Tanpa Iklan
+- Dengar Bersama dengan orang lain secara online dan real-time
+- Casting ke Google Cast, F-Cast, speaker SONOS, serta melalui DLNA
+- Impor cadangan/playlist dari 30+ klien lain dan 6 layanan berbeda
+- Pengenalan musik melalui Shazam
+- Penyedia lirik kustom yang cepat, serta terjemahan dan romanisasi lirik
+- Terjemahan lebih dari 15 bahasa
+- Dukungan pemutaran Video
+- Opsi penyaringan konten yang ekstensif
+- Canvas dari Apple Music, Spotify, dan Youtube Music
+- Beragam pilihan tipe pemutar, thumbnail, pemutar mini, dan latar belakang
+- ... dan masih banyak lagi!
