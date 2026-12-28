@@ -66,7 +66,6 @@ import com.metrolist.shared.settings.MusicVideoQuality
 import com.metrolist.shared.settings.PlayerBackgroundStyle
 import com.metrolist.shared.settings.PlayerThumbnailStyle
 import com.metrolist.shared.settings.Settings
-import com.metrolist.shared.settings.targetHeight
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.state.SongMetadataState
@@ -126,6 +125,9 @@ interface PlayerPlatformServices {
 
     val artworkVisible: Flow<Boolean> get() = flowOf(true)
 
+    /** Changes when the user clears the cached clips, because loaded songs may still point at them. */
+    val animatedArtworkCacheGeneration: Flow<Int> get() = flowOf(0)
+
     suspend fun extractArtworkColors(
         songId: String,
         thumbnailUrl: String,
@@ -144,9 +146,13 @@ interface PlayerPlatformServices {
         album: String?,
         durationMs: Long?,
         primaryArtist: String?,
+        videoId: String?,
     ): String?
 
-    fun musicVideoCanvasHints(song: SongItem): ContentHints
+    fun musicVideoCanvasHints(
+        song: SongItem,
+        quality: MusicVideoQuality,
+    ): ContentHints
 
     suspend fun cachedMusicVideoCanvas(
         songId: String,
@@ -386,7 +392,7 @@ class PlayerViewModel(
         val artworkVisible = platform.artworkVisible.stateIn(viewModelScope, SharingStarted.Eagerly, false)
         viewModelScope.launch {
             combine(
-                playerConnection.currentSong.map { it?.id to it?.thumbnail }.distinctUntilChanged(),
+                playerConnection.currentSong.map { it?.id to it?.previewThumbnailUrl }.distinctUntilChanged(),
                 snapshotFlow { Settings.shared.playerBackgroundStyle },
             ) { (id, thumbnail), style ->
                 id to
@@ -407,7 +413,7 @@ class PlayerViewModel(
                         .asSequence()
                         .drop(queue.currentIndex + 1)
                         .take(QUEUE_PRELOAD_COUNT)
-                        .mapNotNull { it.song.thumbnail }
+                        .mapNotNull { it.song.previewThumbnailUrl }
                         .toList()
                 } else {
                     emptyList()
@@ -499,7 +505,8 @@ class PlayerViewModel(
                     )
                 },
                 PlaybackNetworkStateStore.state,
-            ) { options, network -> options + Settings.shared.isAnimatedArtworkAllowedOnNetwork(network) },
+                platform.animatedArtworkCacheGeneration,
+            ) { options, network, generation -> options + Settings.shared.isAnimatedArtworkAllowedOnNetwork(network) + generation },
         ) { queue, current, repeat, visible, options ->
             if (preloadOptions != options) {
                 canvasPreloader.clear()
@@ -612,7 +619,8 @@ class PlayerViewModel(
                 )
             },
             PlaybackNetworkStateStore.state,
-        ) { options, network -> options to Settings.shared.isAnimatedArtworkAllowedOnNetwork(network) }
+            platform.animatedArtworkCacheGeneration,
+        ) { options, network, generation -> (options + generation) to Settings.shared.isAnimatedArtworkAllowedOnNetwork(network) }
             .distinctUntilChanged()
             .onEach { (_, allowed) ->
                 val current = _uiState.value.currentSong ?: return@onEach
@@ -630,6 +638,8 @@ class PlayerViewModel(
                                 pendingCanvasSources = emptySet(),
                             ),
                     )
+                // The preloader may have remembered the song with its old URLs just before this reset.
+                canvasPreloader.forget(current.id)
                 if (Settings.shared.isAnimatedArtworkOrCanvasEnabled && allowed) {
                     playerConnection.currentSong.value?.let(::fetchAnimatedCover)
                     playerConnection.currentSong.value?.let(::fetchMusicVideoCanvas)
@@ -765,7 +775,7 @@ class PlayerViewModel(
                                         clientName = failedResource.clientName,
                                         responseCode = null,
                                         profileId = failedResource.profileId,
-                                        hints = platform.musicVideoCanvasHints(song),
+                                        hints = platform.musicVideoCanvasHints(song, Settings.shared.youtubeCanvasQuality),
                                     )
                                 },
                                 refresh = {
@@ -843,10 +853,7 @@ class PlayerViewModel(
         val resource =
             withContext(Dispatchers.IO) {
                 val resolver = GlobalYouTubeRepository.streamResolver ?: return@withContext null
-                val hints =
-                    platform.musicVideoCanvasHints(target).let { hints ->
-                        hints.copy(maxVideoHeight = quality.targetHeight ?: hints.maxVideoHeight)
-                    }
+                val hints = platform.musicVideoCanvasHints(target, quality)
                 if (refresh) {
                     resolver.refresh(target.id, hints, AudioQuality.AUTO, sourceSong = target)
                 } else {
@@ -971,6 +978,7 @@ class PlayerViewModel(
                                     album = song.album?.name,
                                     durationMs = song.duration.toDurationMillis(),
                                     primaryArtist = song.artists.firstOrNull()?.name,
+                                    videoId = songId.takeUnless { song.isLocal || song.isUploaded },
                                 )
                         }
                     }
@@ -1104,7 +1112,7 @@ class PlayerViewModel(
             gradientColorsCache[thumbnailUrl] = colors
             while (gradientColorsCache.size > 32) gradientColorsCache.remove(gradientColorsCache.keys.first())
         }
-        if (playerConnection.currentSong.value?.let { it.id == songId && it.thumbnail == thumbnailUrl } != true) return
+        if (playerConnection.currentSong.value?.let { it.id == songId && it.previewThumbnailUrl == thumbnailUrl } != true) return
         _uiState.value =
             _uiState.value.copy(
                 dominantColor = colors?.dominant ?: DefaultThemeColor,
@@ -2285,7 +2293,7 @@ class PlayerViewModel(
                 id = id,
                 title = title,
                 artists = artists.joinToString(", ") { it.name }.ifBlank { getString(Res.string.unknown) },
-                thumbnail = thumbnail,
+                thumbnail = previewThumbnailUrl,
                 duration = duration.toDurationMillis(),
                 isExplicit = isExplicit,
                 isLiked = false,

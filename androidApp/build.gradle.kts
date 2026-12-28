@@ -182,7 +182,10 @@ abstract class VerifyComposeResourcesTask : DefaultTask() {
     abstract val apkDirectory: DirectoryProperty
 
     @get:Input
-    abstract val resourcePath: Property<String>
+    abstract val resourceRoot: Property<String>
+
+    @get:InputDirectory
+    abstract val beatweaveLicenses: DirectoryProperty
 
     @TaskAction
     fun verify() {
@@ -193,10 +196,16 @@ abstract class VerifyComposeResourcesTask : DefaultTask() {
                 .listFiles { file -> file.extension == "apk" }
                 .orEmpty()
         require(apks.isNotEmpty()) { "No APKs found" }
+        val root = resourceRoot.get()
+        val licenses = beatweaveLicenses.get().asFile
         apks.forEach { file ->
             ZipFile(file).use { apk ->
-                require(apk.getEntry(resourcePath.get()) != null) {
+                require(apk.getEntry("$root/values/strings.commonMain.cvr") != null) {
                     "Compose string resources are missing from ${file.name}"
+                }
+                licenses.walkTopDown().filter { it.isFile }.forEach {
+                    val path = "$root/files/licenses/beatweave/${it.relativeTo(licenses).invariantSeparatorsPath}"
+                    require(apk.getEntry(path) != null) { "$path is missing from ${file.name}" }
                 }
             }
         }
@@ -260,8 +269,10 @@ composeCompiler {
 }
 
 val sentryAuthToken = providers.environmentVariable("SENTRY_AUTH_TOKEN").filter(String::isNotBlank)
+// Without a DSN the app never reports, so its symbols are useless to Sentry.
+val uploadSentryFiles = sentryAuthToken.isPresent && providers.environmentVariable("SENTRY_DSN").orNull?.isNotBlank() == true
 val appVersion = providers.gradleProperty("appVersion").get()
-// Match isCrashReportingAvailable. Nightlies never initialize Sentry.
+// Match the version check in isCrashReportingAvailable. Nightlies never initialize Sentry.
 val includeCrashReporting = '+' !in appVersion
 val bundledLanguageXmlFactory =
     XMLInputFactory.newInstance().apply {
@@ -314,11 +325,11 @@ sentry {
     // The plugin starts telemetry for the whole build when it configures standardRelease.
     telemetry.set(gradle.startParameter.taskNames.none { it.contains("foss", ignoreCase = true) })
     includeProguardMapping.set(true)
-    includeSourceContext.set(sentryAuthToken.isPresent)
-    autoUploadSourceContext.set(sentryAuthToken.isPresent)
-    autoUploadProguardMapping.set(sentryAuthToken.isPresent)
-    uploadNativeSymbols.set(sentryAuthToken.isPresent)
-    autoUploadNativeSymbols.set(sentryAuthToken.isPresent)
+    includeSourceContext.set(uploadSentryFiles)
+    autoUploadSourceContext.set(uploadSentryFiles)
+    autoUploadProguardMapping.set(uploadSentryFiles)
+    uploadNativeSymbols.set(uploadSentryFiles)
+    autoUploadNativeSymbols.set(uploadSentryFiles)
     additionalSourceDirsForSourceContext.set(
         setOf(
             rootProject.file("shared/src/commonMain/kotlin").absolutePath,
@@ -360,14 +371,15 @@ android {
         applicationId = "mia.metropod.music"
         minSdk = 24
         targetSdk = 37
-        versionCode = 157
+        versionCode = 158
         versionName = appVersion
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
 
         buildConfigField("Long", "DISCORD_APP_ID", "1447278780795064401L")
-        buildConfigField("Boolean", "UPDATER_ENABLED", "true")
+        // The primitive type makes this a compile-time constant, so foss builds drop the code it guards.
+        buildConfigField("boolean", "UPDATER_ENABLED", "true")
         buildConfigField("String", "BUNDLED_LANGUAGE_TAGS", "\"${bundledLanguageTags.joinToString(",")}\"")
     }
 
@@ -381,7 +393,7 @@ android {
         // The free build ships without Sentry, the in-app updater or install permissions.
         create("foss") {
             dimension = "store"
-            buildConfigField("Boolean", "UPDATER_ENABLED", "false")
+            buildConfigField("boolean", "UPDATER_ENABLED", "false")
         }
     }
 
@@ -411,6 +423,8 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            // The embedded git revision would make a rebuild from any other commit, even a store text fix, differ.
+            vcsInfo.include = false
             ndk.debugSymbolLevel = "FULL"
             manifestPlaceholders["appLabel"] = "@string/app_name"
             proguardFiles(
@@ -520,9 +534,6 @@ val generateLauncherAliases =
         retiredAliases.addAll("MainActivityDefault", "MainActivityDynamic", "MainActivityDynamicBg")
     }
 
-val composeStringsResource =
-    "assets/composeResources/com.metrolist.shared.generated.resources/values/strings.commonMain.cvr"
-
 androidComponents {
     beforeVariants { variantBuilder ->
         // The foss flavor is distributed as one release APK. Its debug and benchmark variants stay
@@ -552,7 +563,10 @@ androidComponents {
                         "outputs/apk/" + listOfNotNull(variant.flavorName, variant.buildType).joinToString("/"),
                     ),
                 )
-                resourcePath.set(composeStringsResource)
+                resourceRoot.set("assets/composeResources/com.metrolist.shared.generated.resources")
+                beatweaveLicenses.set(
+                    rootProject.layout.projectDirectory.dir("shared/src/commonMain/composeResources/files/licenses/beatweave"),
+                )
             }
         tasks.configureEach {
             if (name == "assemble$variantName") finalizedBy(verification)
@@ -588,8 +602,8 @@ dependencies {
     implementation(libs.androidx.exifinterface)
     implementation(libs.lifecycle.process)
     implementation(libs.androidx.work.runtime)
-    implementation(libs.shizuku.api)
-    implementation(libs.shizuku.provider)
+    "standardImplementation"(libs.shizuku.api)
+    "standardImplementation"(libs.shizuku.provider)
     implementation(libs.material3)
     implementation(libs.androidx.navigation3.ui)
     implementation(libs.androidx.navigation3.runtime)

@@ -53,7 +53,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
@@ -62,15 +61,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.mandatorySystemGestures
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidthIn
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -124,7 +120,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -173,6 +168,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.zIndex
 import com.metrolist.shared.api.artwork.CanvasContentSource
 import com.metrolist.shared.api.lyrics.LyricsUtils
@@ -221,7 +217,6 @@ import com.metrolist.shared.ui.components.BottomSheet
 import com.metrolist.shared.ui.components.BottomSheetState
 import com.metrolist.shared.ui.components.COLLAPSED_ANCHOR
 import com.metrolist.shared.ui.components.CrossfadeArtwork
-import com.metrolist.shared.ui.components.EXPANDED_ANCHOR
 import com.metrolist.shared.ui.components.LiquidBackground
 import com.metrolist.shared.ui.components.LoadingScreen
 import com.metrolist.shared.ui.components.LocalPlayerAdaptiveBackdrop
@@ -283,6 +278,7 @@ import com.metrolist.shared.ui.theme.ComponentShapes
 import com.metrolist.shared.ui.theme.LocalPlayerDarkThemeColorScheme
 import com.metrolist.shared.ui.theme.rememberArtworkSeedColor
 import com.metrolist.shared.ui.tv.requestFocusWhenReady
+import com.metrolist.shared.ui.utils.derivedInset
 import com.metrolist.shared.ui.utils.supportsNativeBlur
 import com.metrolist.shared.utils.Logger
 import com.metrolist.shared.viewmodels.PlayerViewModel
@@ -350,7 +346,7 @@ private fun FullscreenSwipePreviewArtwork(url: String) {
         AsyncImage(
             url = url,
             contentDescription = null,
-            contentScale = ContentScale.Crop,
+            contentScale = PlayerArtworkCrop,
             modifier = Modifier.fillMaxSize(),
         )
         Box(
@@ -457,7 +453,25 @@ private fun FullscreenSwipeAdjacentOverlay(
     }
 }
 
-/** Shows neighboring artwork during swipes, respecting RTL and optional landscape padding. */
+/** Lets the modifiers after this one receive touches in the margins beside the element, without changing its layout. */
+internal fun Modifier.widenTouchArea(
+    start: Dp,
+    end: Dp,
+): Modifier =
+    layout { measurable, constraints ->
+        val startPx = start.roundToPx()
+        val extra = startPx + end.roundToPx()
+        val placeable = measurable.measure(constraints.offset(horizontal = extra))
+        val width = (placeable.width - extra).coerceAtLeast(0)
+        layout(width, placeable.height) { placeable.placeRelative(-startPx, 0) }
+    }
+
+/**
+ * Shows neighboring artwork during swipes, respecting RTL and optional landscape padding.
+ *
+ * [startTouchMargin] and [endTouchMargin] are the empty space beside the artwork where a swipe may also start, so one
+ * from the screen edge is not lost in the player's padding.
+ */
 @Composable
 internal fun ArtworkSwipeBox(
     enabled: Boolean,
@@ -479,6 +493,9 @@ internal fun ArtworkSwipeBox(
     modifier: Modifier = Modifier,
     contentAlignment: Alignment = Alignment.Center,
     swipeEdgePadding: Dp = 0.dp,
+    startTouchMargin: Dp = 0.dp,
+    endTouchMargin: Dp = 0.dp,
+    clipsPanes: Boolean = false,
     fullscreenSwipeState: FullscreenArtworkSwipeState? = null,
     adjacentArtwork: @Composable BoxScope.(url: String?, artworkModifier: Modifier, songPreview: @Composable BoxScope.() -> Unit) -> Unit,
     overlay: @Composable BoxScope.() -> Unit,
@@ -593,15 +610,14 @@ internal fun ArtworkSwipeBox(
         contentAlignment = contentAlignment,
         modifier =
             modifier
-                .then(if (swipeEdgePadding > 0.dp) Modifier.clipToBounds() else Modifier)
-                .onSizeChanged { containerWidthPx = it.width.toFloat() }
+                .widenTouchArea(startTouchMargin, endTouchMargin)
                 .pointerInput(enabled, sensitivity, swipeEdgePadding, isRtl) {
                     if (!enabled) return@pointerInput
                     val velocityTracker = VelocityTracker()
                     var cardReveal: Job? = null
 
                     fun clampDragOffset(value: Float): Float {
-                        val travel = (size.width.toFloat() - 2 * edgePaddingPx).coerceAtLeast(0f) + currentPaneSpacingPx
+                        val travel = (containerWidthPx - 2 * edgePaddingPx).coerceAtLeast(0f) + currentPaneSpacingPx
                         val minOffset = if (currentCanSettleFromRight) -travel else 0f
                         val maxOffset = if (currentCanSettleFromLeft) travel else 0f
                         return value.coerceIn(minOffset, maxOffset)
@@ -804,7 +820,7 @@ internal fun ArtworkSwipeBox(
                             }
                             val velocityX = velocityTracker.calculateVelocity().x
                             velocityTracker.resetTracking()
-                            val paneWidth = (size.width.toFloat() - 2 * edgePaddingPx).coerceAtLeast(0f)
+                            val paneWidth = (containerWidthPx - 2 * edgePaddingPx).coerceAtLeast(0f)
                             val threshold = artworkSwipeThresholdPx(paneWidth + currentPaneSpacingPx, sensitivity)
                             val isFling =
                                 velocityX >= ARTWORK_FLING_VELOCITY_THRESHOLD_PX_PER_SECOND ||
@@ -858,7 +874,9 @@ internal fun ArtworkSwipeBox(
                             offset.snapTo(0f)
                         }
                     }
-                },
+                }.padding(start = startTouchMargin, end = endTouchMargin)
+                .then(if (clipsPanes) Modifier.clipToBounds() else Modifier)
+                .onSizeChanged { containerWidthPx = it.width.toFloat() },
     ) {
         // Keep neighboring images loaded so they appear immediately during a swipe.
         if (enabled && fullscreenSwipeState == null) {
@@ -1297,6 +1315,7 @@ fun PlayerScreen(
             isTv = isTv,
             touchExplorationEnabled = platform.isTouchExplorationEnabled(),
         ) && !isListenTogetherGuest
+    val ignoresSystemBars = isImmersive && platform.canHideSystemBars()
     val shouldHideSystemBars =
         (isFullscreen && isPlayerContentVisible) ||
             (bottomSheetState.isExpanded && (isImmersive || uiState.isLyricsExpanded))
@@ -1304,15 +1323,18 @@ fun PlayerScreen(
     val playerType = Settings.shared.playerType
     val clickWheelState = rememberClickWheelState(uiState.isLyricsVisible)
     val showsClickWheelQueue = playerType == PlayerType.CLICKWHEEL && clickWheelState.mode == ClickWheelMode.QUEUE
-    val onCollapse = onClose.takeIf { showCollapseButton }
     val onTopCollapse = onClose.takeIf { showTopCollapseButton }
     // Opt-in layout that moves the top bar actions into the bottom controls.
     val playerActionsAtBottom = Settings.shared.playerActionsAtBottom && playerType != PlayerType.CLASSIC && playerType != PlayerType.CLICKWHEEL
+    val onBottomCollapse = onClose.takeIf { playerActionsAtBottom && (showCollapseButton || showTopCollapseButton) }
     val usesFullscreenThumbnail = playerThumbnailStyle == PlayerThumbnailStyle.FULLSCREEN
     val prefersTallCover = usesFullscreenThumbnail && !isLandscape
     val playbackNetwork by PlaybackNetworkStateStore.state.collectAsState()
     val artworkAllowedOnNetwork = Settings.shared.isAnimatedArtworkAllowedOnNetwork(playbackNetwork)
+    val blockedByOfflineMode by PlaybackNetworkStateStore.blocked.collectAsState()
     val canvasLayers = remember(artworkAllowedOnNetwork) { CanvasLayers() }
+    // Covers that failed because offline mode blocked them get another try. Visible ones stay as they are.
+    LaunchedEffect(blockedByOfflineMode) { canvasLayers.failed = emptySet() }
     LaunchedEffect(
         playerThumbnailStyle,
         Settings.shared.enableAnimatedCovers,
@@ -1341,8 +1363,10 @@ fun PlayerScreen(
         Settings.shared.isCanvasEnabled && currentCanvasLayer != null && currentCanvasLayer.source != CanvasContentSource.APPLE_MUSIC
     val isArtworkCover = currentCanvasLayer?.source == CanvasContentSource.APPLE_MUSIC
     val renderAnimatedCover = artworkAllowedOnNetwork && canvasLayers.shouldRender(currentCanvasLayer, playerContentState)
+    // A blend shows both still covers, so the animated one makes room and stops decoding.
+    var mixing by remember { mutableStateOf(false) }
     val artworkOverlayContent by rememberUpdatedState<@Composable (Modifier) -> Unit> { artworkModifier ->
-        if (renderAnimatedCover && isArtworkCover && (!isTv || !uiState.isLyricsVisible)) {
+        if (renderAnimatedCover && isArtworkCover && !mixing && (!isTv || !uiState.isLyricsVisible)) {
             canvasLayers.Render(
                 current = currentCanvasLayer,
                 playing = isPlaying && !uiState.isLyricsVisible,
@@ -1519,6 +1543,7 @@ fun PlayerScreen(
         LocalPlayerAdaptiveBackdrop provides usesAdaptiveControls,
         LocalPlayerBackdropIsDark provides backdropIsDark,
         LocalPlayerImmersiveMode provides shouldHideSystemBars,
+        LocalPlayerIgnoresSystemBars provides ignoresSystemBars,
         LocalCompactPlayerLyrics provides compactLyrics,
         darkBackdrop = playerColorScheme.surface.luminance() < 0.5f,
         colorScheme = playerColorScheme,
@@ -1600,15 +1625,19 @@ fun PlayerScreen(
                     72.dp
                 }
             val showFullscreenThumbnailBackground = usesFullscreenThumbnail
-            val navigationBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            val statusBarTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-            val displayCutoutTopPadding = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
+            val systemBars = playerSystemBars()
+            val statusBars = if (ignoresSystemBars) WindowInsets() else WindowInsets.statusBars
+            val displayCutout = WindowInsets.displayCutout
+            val navigationBarBottomPadding = derivedInset(systemBars) { systemBars.getBottom(this).toDp() }
             val queueSheetTopPadding =
-                maxOf(
-                    statusBarTopPadding,
-                    if (displayCutoutTopPadding > 0.dp) displayCutoutTopPadding + 4.dp else 0.dp,
-                    if (isImmersive) 16.dp else 0.dp,
-                )
+                derivedInset(statusBars, displayCutout, isImmersive) {
+                    val displayCutoutTopPadding = displayCutout.getTop(this).toDp()
+                    maxOf(
+                        statusBars.getTop(this).toDp(),
+                        if (displayCutoutTopPadding > 0.dp) displayCutoutTopPadding + 4.dp else 0.dp,
+                        if (isImmersive) 16.dp else 0.dp,
+                    )
+                }
             // Without the TV drag handle, the bottom controls with the moved actions fit the plain peek height.
             val usesCompactQueuePeek = playerActionsAtBottom && !isTv
             val queueCollapsedBound =
@@ -1624,20 +1653,11 @@ fun PlayerScreen(
                     expandedBound = if (useLandscapeLayout) maxHeight else maxHeight - queueSheetTopPadding,
                     initialAnchor = COLLAPSED_ANCHOR,
                 )
-            val queueCoversStatusBar by remember(queueSheetState, useLandscapeLayout) {
-                derivedStateOf { !useLandscapeLayout && queueSheetState.progress >= 0.5f }
-            }
-            val lightStatusBars =
-                if (queueCoversStatusBar && !canvasMinimalUi) {
-                    playerAppColorScheme.surfaceContainerLow.luminance() >= 0.5f
-                } else {
-                    textBackgroundColor.luminance() < 0.5f
-                }
             platform.PlayerWindowEffects(
                 hideSystemBars = shouldHideSystemBars,
                 lockLandscape =
                     !isTv && isFullscreen && !bottomSheetState.isCollapsed && !bottomSheetState.isDismissed,
-                lightStatusBars = lightStatusBars.takeIf { playerContentState.isVisible },
+                lightStatusBars = (textBackgroundColor.luminance() < 0.5f).takeIf { playerContentState.isVisible },
             )
 
             fun openQueueSheet() {
@@ -1776,6 +1796,7 @@ fun PlayerScreen(
                     ((useLandscapeLayout && !landscapeLyricsExpanded) || (!uiState.isLyricsVisible && !playerActionsAtBottom)) &&
                     !canvasMinimalUi
             val artworkCrossfade = if (contentActive) platform.artworkCrossfade(currentSong?.id) else PlayerArtworkCrossfade()
+            SideEffect { mixing = artworkCrossfade.isMix }
             val crossfadeNextArtworkUrl = artworkCrossfade.nextArtworkUrl
             val artworkCrossfadeProgress = artworkCrossfade.progressProvider
 
@@ -2107,7 +2128,7 @@ fun PlayerScreen(
                                 .padding(end = if (landscapeQueueVisible) queuePanelWidth else 0.dp)
                                 .then(
                                     if (landscapeQueueVisible) {
-                                        Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.End))
+                                        Modifier.consumeWindowInsets(playerSafeDrawing().only(WindowInsetsSides.End))
                                     } else {
                                         Modifier
                                     },
@@ -2159,6 +2180,7 @@ fun PlayerScreen(
                                     replacementArtworkReady = replacementArtworkReady,
                                     crossfadeNextArtworkUrl = crossfadeNextArtworkUrl,
                                     artworkCrossfadeProgress = artworkCrossfadeProgress,
+                                    mixing = artworkCrossfade.isMix,
                                     isPlaying = isPlaying,
                                     duration = duration,
                                     isLiked = isLiked,
@@ -2208,6 +2230,7 @@ fun PlayerScreen(
                                     replacementArtworkReady = replacementArtworkReady,
                                     crossfadeNextArtworkUrl = crossfadeNextArtworkUrl,
                                     artworkCrossfadeProgress = artworkCrossfadeProgress,
+                                    mixing = artworkCrossfade.isMix,
                                     isPlaying = isPlaying,
                                     duration = duration,
                                     isLiked = isLiked,
@@ -2252,6 +2275,7 @@ fun PlayerScreen(
                         } else {
                             // Split-screen windows can be shorter than the controls; scroll instead of overlapping them.
                             val portraitScroll = rememberScrollState()
+                            val portraitHorizontalPadding = if (compactLyrics) 10.dp else 24.dp
                             val scrollsPortrait = maxHeight < MinPortraitPlayerHeight
                             // Open on the playback controls; the bottom bar would otherwise cover them.
                             LaunchedEffect(scrollsPortrait) {
@@ -2273,10 +2297,10 @@ fun PlayerScreen(
                                             } else {
                                                 Modifier.fillMaxHeight()
                                             },
-                                        ).windowInsetsPadding(WindowInsets.safeDrawing)
+                                        ).windowInsetsPadding(playerSafeDrawing())
                                         .windowInsetsPadding(
                                             WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom),
-                                        ).padding(horizontal = if (compactLyrics) 10.dp else 24.dp)
+                                        ).padding(horizontal = portraitHorizontalPadding)
                                         .padding(top = 4.dp),
                             ) {
                                 AnimatedContent(
@@ -2812,6 +2836,8 @@ fun PlayerScreen(
                                                     playbackTrackKey = viewModel::currentTrackKey,
                                                     onPrevious = viewModel::previousTrackFromSwipe,
                                                     onNext = viewModel::nextTrack,
+                                                    startTouchMargin = portraitHorizontalPadding,
+                                                    endTouchMargin = portraitHorizontalPadding,
                                                     fullscreenSwipeState = activeFullscreenSwipeState,
                                                     modifier =
                                                         Modifier
@@ -2878,7 +2904,7 @@ fun PlayerScreen(
                                                                 AsyncImage(
                                                                     url = it,
                                                                     contentDescription = null,
-                                                                    contentScale = ContentScale.Crop,
+                                                                    contentScale = PlayerArtworkCrop,
                                                                     modifier = artworkModifier.fillMaxSize(),
                                                                 )
                                                             }
@@ -2918,6 +2944,7 @@ fun PlayerScreen(
                                                                     currentUrl = currentSong.displayThumbnail,
                                                                     nextUrl = crossfadeNextArtworkUrl,
                                                                     progress = artworkCrossfadeProgress,
+                                                                    mix = artworkCrossfade.isMix,
                                                                     contentDescription = stringResource(Res.string.album_art),
                                                                     modifier = Modifier.fillMaxSize(),
                                                                     contentScale = ContentScale.Crop,
@@ -3046,8 +3073,7 @@ fun PlayerScreen(
                                         ) {
                                             val titleEffectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
                                             AnimatedContent(
-                                                targetState = currentSong,
-                                                contentKey = { it?.id },
+                                                targetState = currentSong?.id,
                                                 transitionSpec = {
                                                     (fadeIn(titleEffectsSpec) togetherWith fadeOut(titleEffectsSpec))
                                                         .using(SizeTransform(clip = false))
@@ -3067,7 +3093,12 @@ fun PlayerScreen(
                                                     } else {
                                                         Modifier
                                                     },
-                                            ) { displayedSong ->
+                                            ) { displayedId ->
+                                                // Animating the song itself recomposes forever when its details
+                                                // change in the background, where the animation cannot finish.
+                                                val lastShown = remember { arrayOf(currentSong) }
+                                                if (displayedId == currentSong?.id) lastShown[0] = currentSong
+                                                val displayedSong = lastShown[0]
                                                 Column(
                                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                                 ) {
@@ -3409,20 +3440,9 @@ fun PlayerScreen(
                                         Modifier
                                             .fillMaxSize()
                                             .drawBehind {
-                                                val queueProgress = queueSheetState.progress.coerceIn(0f, 1f)
                                                 drawRect(
-                                                    Color.Black.copy(alpha = 0.5f * queueProgress),
+                                                    Color.Black.copy(alpha = 0.5f * queueSheetState.progress.coerceIn(0f, 1f)),
                                                 )
-                                                if (queueSheetTopPadding > 0.dp) {
-                                                    // Fills the gaps beside the sheet's rounded corners as it reaches the inset.
-                                                    val cornerFill =
-                                                        (QueueSheetCornerRadius - (queueSheetState.expandedBound - queueSheetState.value))
-                                                            .coerceIn(0.dp, QueueSheetCornerRadius)
-                                                    drawRect(
-                                                        color = playerAppColorScheme.surfaceContainerLow.copy(alpha = queueProgress),
-                                                        size = size.copy(height = (queueSheetTopPadding + cornerFill).toPx()),
-                                                    )
-                                                }
                                             }.focusProperties { canFocus = false }
                                             .clickable(
                                                 interactionSource = remember { MutableInteractionSource() },
@@ -3518,7 +3538,7 @@ fun PlayerScreen(
                                                     },
                                                 isVideoActive = isVideoModeActive,
                                                 isVideoEnabled = !isVideoModeResolving,
-                                                onCollapse = onCollapse?.takeIf { playerActionsAtBottom },
+                                                onCollapse = onBottomCollapse,
                                                 showSleepTimerButton = !playerActionsAtBottom,
                                                 compactHandleSpace = usesCompactQueuePeek,
                                             )
@@ -3607,7 +3627,11 @@ fun PlayerScreen(
                             text = stringResource(Res.string.playback_reconnecting),
                             style = MaterialTheme.typography.labelLarge,
                             color = if (isOnAppSurface) playerAppColorScheme.onSurface else textBackgroundColor,
-                            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(8.dp),
+                            modifier =
+                                Modifier
+                                    .align(Alignment.TopCenter)
+                                    .windowInsetsPadding(playerSystemBars().only(WindowInsetsSides.Top))
+                                    .padding(8.dp),
                         )
                     }
 
@@ -3632,7 +3656,7 @@ fun PlayerScreen(
                                 .width(queuePanelWidth)
                                 .fillMaxHeight()
                                 .windowInsetsPadding(
-                                    WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End),
+                                    playerSafeDrawing().only(WindowInsetsSides.Vertical + WindowInsetsSides.End),
                                 ),
                         ) {
                             MaterialTheme(colorScheme = playerAppColorScheme) {
@@ -3758,4 +3782,6 @@ private fun FullscreenBackgroundBounds(
 
 private val MinPortraitPlayerHeight = 420.dp
 private val ArtworkBesideTitleMaxHeight = 600.dp
-private val QueueSheetCornerRadius = 28.dp
+
+// Matches ComponentShapes.BottomSheetShape, which TopRoundedSurfaceShape draws without a path clip.
+private val QueueSheetCornerRadius = 32.dp
